@@ -12,16 +12,38 @@ from transformers import AutoTokenizer, AutoModelForSequenceClassification
 st.set_page_config(
     page_title="Darija Sentiment Analysis",
     page_icon="🇲🇦",
-    layout="wide"
+    layout="centered"
 )
 
-st.title("🇲🇦 Moroccan Darija Sentiment Analysis")
+COLORS = {"Positive": "#2e8b66", "Neutral": "#8a8f98", "Negative": "#c4524a"}
 
-st.write(
-    "Analyze Moroccan Darija comments using a fine-tuned MARBERT model."
-)
+st.markdown("""
+<style>
+.block-container {max-width: 880px; padding: 4rem 1.25rem 5rem !important;}
+h1 {font-size: 1.75rem !important; font-weight: 600 !important; letter-spacing: -.02em;}
+h3 {font-size: 1.2rem !important; font-weight: 600 !important;}
+textarea {direction: rtl; text-align: right; font-size: 1.1rem !important; line-height: 1.8 !important;}
+.score {margin: .75rem 0;}
+.score-head {display: flex; justify-content: space-between; margin-bottom: .35rem; font-size: .9rem; font-variant-numeric: tabular-nums;}
+.track {height: 6px; border-radius: 3px; background: #242424;}
+.fill {height: 6px; border-radius: 3px;}
+</style>
+""", unsafe_allow_html=True)
 
-st.divider()
+st.title("Darija Sentiment Analysis")
+st.caption("Classify Moroccan Darija comments as positive, neutral or negative.")
+
+
+def show_bars(rows):
+    """rows: list of (label, percentage, value shown on the right)"""
+
+    html = "".join(
+        f'<div class="score"><div class="score-head"><span>{label}</span>'
+        f'<span>{text}</span></div><div class="track"><div class="fill" '
+        f'style="width:{percent:.2f}%;background:{COLORS[label]}"></div></div></div>'
+        for label, percent, text in rows
+    )
+    st.markdown(html, unsafe_allow_html=True)
 
 
 # ==========================================
@@ -155,7 +177,7 @@ def find_damaged_comments(series):
     text = series.fillna("").astype(str)
 
     has_question_marks = text.str.contains(r"\?{3,}", regex=True)
-    has_letters = text.str.contains(r"[A-Za-z\u0621-\u064A]", regex=True)
+    has_letters = text.str.contains("[A-Za-z\u0621-\u064A]", regex=True)
 
     return has_question_marks & ~has_letters
 
@@ -165,8 +187,8 @@ def find_damaged_comments(series):
 # ==========================================
 
 tab1, tab2 = st.tabs([
-    "💬 Single Comment",
-    "📂 Bulk CSV Analysis"
+    "Single comment",
+    "CSV file"
 ])
 
 
@@ -176,18 +198,13 @@ tab1, tab2 = st.tabs([
 
 with tab1:
 
-    st.subheader("Analyze a Darija Comment")
-
     message = st.text_area(
-        "Enter your comment:",
+        "Comment",
         placeholder="مثلاً: التمن طالع بزاف اصحبي",
         height=120
     )
 
-    if st.button(
-        "Analyze Sentiment",
-        use_container_width=True
-    ):
+    if st.button("Analyze", type="primary", key="analyze_single"):
 
         if not MODEL_LOADED:
             st.error("The model is not available.")
@@ -197,30 +214,23 @@ with tab1:
 
         else:
 
-            with st.spinner("Analyzing your comment..."):
-
+            with st.spinner("Analyzing..."):
                 result = predict_single(message)
 
             sentiment = result["sentiment"]
 
-            st.subheader("Prediction Result")
+            with st.container(border=True):
 
-            if sentiment == "Positive":
-                st.success(f"Sentiment: {sentiment}")
+                st.caption("Predicted sentiment")
+                st.markdown(
+                    f'<h3 style="color:{COLORS[sentiment]};padding-top:0">{sentiment}</h3>',
+                    unsafe_allow_html=True
+                )
 
-            elif sentiment == "Negative":
-                st.error(f"Sentiment: {sentiment}")
-
-            else:
-                st.info(f"Sentiment: {sentiment}")
-
-            st.subheader("Confidence Scores")
-
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric("Negative", f'{result["negative"]:.2f}%')
-            col2.metric("Neutral", f'{result["neutral"]:.2f}%')
-            col3.metric("Positive", f'{result["positive"]:.2f}%')
+                show_bars([
+                    (name, result[name.lower()], f'{result[name.lower()]:.1f}%')
+                    for name in COLORS
+                ])
 
 
 # ==========================================
@@ -229,10 +239,8 @@ with tab1:
 
 with tab2:
 
-    st.subheader("Analyze Multiple Darija Comments")
-
     uploaded_file = st.file_uploader(
-        "Upload your CSV file",
+        "CSV file with one comment per row",
         type=["csv"],
         key="csv_uploader"
     )
@@ -257,19 +265,13 @@ with tab2:
                     st.session_state.pop("analysis_results", None)
                     st.session_state.pop("analysis_column", None)
 
-                st.success(
-                    f"CSV loaded successfully. Encoding: {detected_encoding}"
-                )
+                st.caption(f"{len(df):,} rows loaded ({detected_encoding})")
 
-                st.write("### Dataset Preview")
-
-                st.dataframe(
-                    df.head(10),
-                    use_container_width=True
-                )
+                with st.expander("Preview first 10 rows"):
+                    st.dataframe(df.head(10), use_container_width=True)
 
                 comment_column = st.selectbox(
-                    "Select the column containing Darija comments:",
+                    "Comment column",
                     df.columns
                 )
 
@@ -285,8 +287,8 @@ with tab2:
                     )
 
                 if st.button(
-                    "Analyze All Comments",
-                    use_container_width=True,
+                    "Analyze all comments",
+                    type="primary",
                     disabled=damaged_count > 0
                 ):
 
@@ -365,7 +367,8 @@ with tab2:
                         st.session_state["analysis_results"] = final_df
                         st.session_state["analysis_column"] = comment_column
 
-                        st.success("Analysis completed successfully!")
+                        progress_bar.empty()
+                        status_text.empty()
 
                 # ==========================================
                 # 8. DISPLAY ANALYSIS RESULTS
@@ -378,128 +381,133 @@ with tab2:
 
                     final_df = st.session_state["analysis_results"]
 
-                    st.divider()
-
-                    st.header("📊 Analysis Results")
-
-                    st.dataframe(
-                        final_df,
-                        use_container_width=True,
-                        height=400
-                    )
-
                     sentiment_counts = (
                         final_df["Predicted Sentiment"]
                         .value_counts()
                     )
 
-                    positive = int(sentiment_counts.get("Positive", 0))
-                    negative = int(sentiment_counts.get("Negative", 0))
-                    neutral = int(sentiment_counts.get("Neutral", 0))
+                    counts = {
+                        name: int(sentiment_counts.get(name, 0))
+                        for name in COLORS
+                    }
                     empty = int(sentiment_counts.get("Empty", 0))
-
-                    total_comments = len(final_df)
-                    classified = positive + negative + neutral
-
-                    st.subheader("Sentiment Statistics")
-
-                    col1, col2, col3, col4 = st.columns(4)
-
-                    col1.metric("Total Comments", total_comments)
-                    col2.metric("Positive", positive)
-                    col3.metric("Negative", negative)
-                    col4.metric("Neutral", neutral)
-
-                    if empty > 0:
-                        st.info(f"{empty} empty comments were skipped.")
-
-                    # Chart data (exclude empty comments)
-                    chart_df = pd.DataFrame({
-                        "Sentiment": ["Positive", "Negative", "Neutral"],
-                        "Count": [positive, negative, neutral]
-                    })
+                    classified = sum(counts.values())
 
                     st.divider()
+                    st.subheader("Results")
 
-                    # ==========================================
-                    # 9. GRAPHS
-                    # ==========================================
+                    columns = st.columns(4, border=True)
+                    columns[0].metric("Total", len(final_df))
 
-                    st.subheader("📈 Sentiment Distribution")
+                    for column, (name, count) in zip(columns[1:], counts.items()):
+                        column.metric(name, count)
 
-                    col1, col2 = st.columns(2)
-
-                    with col1:
-
-                        st.write("**Bar Chart**")
-
-                        st.bar_chart(
-                            chart_df.set_index("Sentiment"),
-                            y="Count"
-                        )
-
-                    with col2:
-
-                        st.write("**Pie Chart**")
-
-                        st.vega_lite_chart(
-                            chart_df,
-                            {
-                                "mark": {"type": "arc", "innerRadius": 0},
-                                "encoding": {
-                                    "theta": {
-                                        "field": "Count",
-                                        "type": "quantitative"
-                                    },
-                                    "color": {
-                                        "field": "Sentiment",
-                                        "type": "nominal"
-                                    },
-                                    "tooltip": [
-                                        {"field": "Sentiment", "type": "nominal"},
-                                        {"field": "Count", "type": "quantitative"}
-                                    ]
-                                }
-                            },
-                            use_container_width=True
-                        )
+                    if empty > 0:
+                        st.caption(f"{empty} empty comments were skipped.")
 
                     if classified > 0:
 
-                        st.subheader("Sentiment Percentages")
-
-                        percentage_df = pd.DataFrame({
-                            "Sentiment": ["Positive", "Negative", "Neutral"],
-                            "Percentage": [
-                                positive / classified * 100,
-                                negative / classified * 100,
-                                neutral / classified * 100
-                            ]
+                        chart_df = pd.DataFrame({
+                            "Sentiment": list(counts.keys()),
+                            "Count": list(counts.values())
                         })
+                        chart_df["Percentage"] = (
+                            chart_df["Count"] / classified * 100
+                        ).round(1)
 
-                        st.bar_chart(
-                            percentage_df.set_index("Sentiment"),
-                            y="Percentage"
+                        color = {
+                            "field": "Sentiment",
+                            "type": "nominal",
+                            "scale": {
+                                "domain": list(COLORS.keys()),
+                                "range": list(COLORS.values())
+                            },
+                            "legend": {"orient": "bottom", "title": None}
+                        }
+                        tooltip = [
+                            {"field": "Sentiment", "type": "nominal"},
+                            {"field": "Count", "type": "quantitative"},
+                            {"field": "Percentage", "type": "quantitative"}
+                        ]
+
+                        def bar_spec(field, title):
+                            return {
+                                "height": 260,
+                                "mark": {"type": "bar", "cornerRadiusEnd": 4},
+                                "encoding": {
+                                    "x": {
+                                        "field": "Sentiment",
+                                        "type": "nominal",
+                                        "sort": list(COLORS.keys()),
+                                        "axis": {"labelAngle": 0, "title": None}
+                                    },
+                                    "y": {
+                                        "field": field,
+                                        "type": "quantitative",
+                                        "title": title,
+                                        "axis": {"tickMinStep": 1}
+                                    },
+                                    "color": {**color, "legend": None},
+                                    "tooltip": tooltip
+                                }
+                            }
+
+                        left, right = st.columns(2)
+
+                        with left:
+                            st.markdown("**Comments per sentiment**")
+                            st.vega_lite_chart(
+                                chart_df,
+                                bar_spec("Count", "Comments"),
+                                use_container_width=True
+                            )
+
+                        with right:
+                            st.markdown("**Share of comments**")
+                            st.vega_lite_chart(
+                                chart_df,
+                                {
+                                    "height": 260,
+                                    "mark": {"type": "arc", "innerRadius": 60},
+                                    "encoding": {
+                                        "theta": {
+                                            "field": "Count",
+                                            "type": "quantitative"
+                                        },
+                                        "color": color,
+                                        "tooltip": tooltip
+                                    }
+                                },
+                                use_container_width=True
+                            )
+
+                        st.markdown("**Sentiment percentages**")
+                        st.vega_lite_chart(
+                            chart_df,
+                            bar_spec("Percentage", "Percent"),
+                            use_container_width=True
                         )
 
-                    # ==========================================
-                    # 10. DOWNLOAD RESULTS
-                    # ==========================================
+                    st.markdown("**All comments**")
 
-                    st.divider()
+                    percent_format = st.column_config.NumberColumn(format="%.1f")
 
-                    st.subheader("📥 Download Results")
-
-                    csv_output = final_df.to_csv(
-                        index=False
-                    ).encode("utf-8-sig")
+                    st.dataframe(
+                        final_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        height="auto",
+                        column_config={
+                            f"{name} Confidence (%)": percent_format
+                            for name in COLORS
+                        }
+                    )
 
                     st.download_button(
-                        label="Download Results CSV",
-                        data=csv_output,
+                        label="Download results (CSV)",
+                        data=final_df.to_csv(index=False).encode("utf-8-sig"),
                         file_name="darija_sentiment_results.csv",
-                        mime="text/csv",
-                        use_container_width=True
+                        mime="text/csv"
                     )
 
         except Exception as e:
@@ -511,8 +519,6 @@ with tab2:
 # 11. FOOTER
 # ==========================================
 
-st.divider()
-
 st.caption(
-    "Powered by MARBERT | Moroccan Darija Sentiment Analysis"
+    "Fine-tuned MARBERT model. Predictions can be wrong."
 )

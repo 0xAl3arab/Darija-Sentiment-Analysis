@@ -1,0 +1,12 @@
+[theme]
+base = "dark"
+backgroundColor = "#0b0b0b"
+secondaryBackgroundColor = "#141414"
+textColor = "#ededed"
+primaryColor = "#5b6ee1"
+borderColor = "#292929"
+dataframeHeaderBackgroundColor = "#191919"
+baseRadius = "8px"
+showWidgetBorder = true
+baseFontSize = 16
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap, sans-serif"
